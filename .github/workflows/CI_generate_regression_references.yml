@@ -3,20 +3,22 @@ name: Generate regression references
 
 # ===============================================================
 # Generate the regression references of every OS for the scenes listed in the
-# [ci-update-ref {json}] tag of the SOFA-PR description, push them on the branch
-# ci/add_sofa_prXXXX_references of each concerned repository and open the REF-PRs.
+# [ci-update-ref {json}] tag of the INPUT-PR description, push them on the branch
+# ci/add_<repo>_prXXXX_references of the Regression repository and open the REF-PR.
+# The INPUT-PR is a PR on sofa-framework/sofa (built as usual) or on any plugin
+# (sofa master is built, the INPUT-PR is checked out through ci-depends-on).
 # ===============================================================
 
 on:
   workflow_dispatch:
     inputs:
-      pr_number:
-        description: 'Number of the SOFA-PR for which the references are generated'
+      pr_url:
+        description: 'URL of the PR for which the references are generated (on sofa-framework/sofa or on a plugin), e.g. https://github.com/sofa-framework/sofa/pull/1234'
         required: true
         type: string
 
 jobs:
-  # Parse the SOFA-PR description, create the branches, compute the inputs of the build workflows
+  # Parse the INPUT-PR description, create the Regression branch, compute the inputs of the build workflows
   setup:
     runs-on: launcher
     if: ${{ github.repository_owner == 'sofa-framework' }}
@@ -35,19 +37,28 @@ jobs:
       CI_BRANCH: ${{ steps.ci-checkout.outputs.CI_BRANCH }}
 
     steps:
-      # The ci plugin holds the scripts: honor its [ci-depends-on] if the SOFA-PR has one
+      # The ci plugin holds the scripts: use the INPUT-PR itself if it is on ci, else honor its [ci-depends-on] on ci
       - name: Check out ci
         id: ci-checkout
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.SOFA_BOT_TOKEN }}
-          PR_NUMBER: ${{ inputs.pr_number }}
+          PR_URL: ${{ inputs.pr_url }}
         run: |
           ci_repo_url="https://github.com/sofa-framework/ci.git"
           ci_branch="master"
-          ci_pr_url=$(gh api "repos/sofa-framework/sofa/pulls/${PR_NUMBER}" --jq .body \
-                      | grep -oE '\[ci-depends-on https://github.com/[^/]+/ci/pull/[0-9]+\]' | head -1 \
-                      | grep -oE 'https://github.com/[^]]+' || true)
+          input_api_path=$(echo "$PR_URL" | sed -E 's#https://github.com/([^/]+)/([^/]+)/pull/([0-9]+)/?$#repos/\1/\2/pulls/\3#')
+          if [ "$input_api_path" == "$PR_URL" ]; then
+              echo "Error: pr_url must look like https://github.com/owner/repo/pull/N"
+              exit 1
+          fi
+          if [[ "$PR_URL" =~ ^https://github.com/[^/]+/ci/pull/[0-9]+/?$ ]]; then
+              ci_pr_url="$PR_URL"
+          else
+              ci_pr_url=$(gh api "$input_api_path" --jq .body \
+                          | grep -oE '\[ci-depends-on https://github.com/[^/]+/ci/pull/[0-9]+\]' | head -1 \
+                          | grep -oE 'https://github.com/[^]]+' || true)
+          fi
           if [ -n "$ci_pr_url" ]; then
               api_path=$(echo "$ci_pr_url" | sed -E 's#https://github.com/([^/]+)/([^/]+)/pull/([0-9]+)#repos/\1/\2/pulls/\3#')
               ci_repo_url=$(gh api "$api_path" --jq .head.repo.clone_url)
@@ -59,10 +70,10 @@ jobs:
           echo "CI_REPO_URL=${ci_repo_url}" >> $GITHUB_OUTPUT
           echo "CI_BRANCH=${ci_branch}" >> $GITHUB_OUTPUT
 
-      - name: Parse the SOFA-PR and create the branches
+      - name: Parse the INPUT-PR and create the Regression branch
         env:
           GH_TOKEN: ${{ secrets.SOFA_BOT_TOKEN }}
-          PR_NUMBER: ${{ inputs.pr_number }}
+          PR_URL: ${{ inputs.pr_url }}
         run: |
           # Warning ! This script writes the build inputs in ENV variables
           python3 ci/scripts/ci_update_ref_setup.py
@@ -133,7 +144,7 @@ jobs:
 
   # ===============================================================
 
-  # Runs exactly once, after every build job: REF-PRs, SOFA-PR description and the single summary comment
+  # Runs exactly once, after every build job: REF-PR and the single summary comment on the INPUT-PR
   finalize:
     needs: [setup, build-on, pixi-ci]
     if: ${{ always() && needs.setup.result == 'success' }}
@@ -145,10 +156,10 @@ jobs:
           rm -rf ./ci
           git clone -b "${{ needs.setup.outputs.CI_BRANCH }}" --single-branch "${{ needs.setup.outputs.CI_REPO_URL }}" ./ci
 
-      - name: Open the REF-PRs, update the SOFA-PR and post the summary
+      - name: Open the REF-PR and post the summary on the INPUT-PR
         env:
           GH_TOKEN: ${{ secrets.SOFA_BOT_TOKEN }}
-          PR_NUMBER: ${{ inputs.pr_number }}
+          PR_URL: ${{ inputs.pr_url }}
           CI_UPDATE_REF: ${{ needs.setup.outputs.CI_UPDATE_REF }}
           GITHUB_RUN_ID: ${{ github.run_id }}
           GITHUB_REPOSITORY: ${{ github.repository }}
