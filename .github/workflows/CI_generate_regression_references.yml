@@ -42,7 +42,7 @@ jobs:
         id: ci-checkout
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.SOFA_BOT_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.SOFA_BOT_TOKEN }}
           PR_URL: ${{ inputs.pr_url }}
         run: |
           ci_repo_url="https://github.com/sofa-framework/ci.git"
@@ -72,7 +72,7 @@ jobs:
 
       - name: Parse the INPUT-PR and create the Regression branch
         env:
-          GH_TOKEN: ${{ secrets.SOFA_BOT_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.SOFA_BOT_TOKEN }}
           PR_URL: ${{ inputs.pr_url }}
         run: |
           # Warning ! This script writes the build inputs in ENV variables
@@ -158,7 +158,7 @@ jobs:
 
       - name: Open the REF-PR and post the summary on the INPUT-PR
         env:
-          GH_TOKEN: ${{ secrets.SOFA_BOT_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.SOFA_BOT_TOKEN }}
           PR_URL: ${{ inputs.pr_url }}
           CI_UPDATE_REF: ${{ needs.setup.outputs.CI_UPDATE_REF }}
           GITHUB_RUN_ID: ${{ github.run_id }}
