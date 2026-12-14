@@ -1,6 +1,9 @@
 name: Compile SOFA and run Tests
 on:
   workflow_call:
+    secrets:
+      COMMIT_TOKEN:
+        required: false   # must be optional for the check to be meaningful
     inputs:
       sofa-branch-name:
         type: string
@@ -123,19 +126,7 @@ jobs:
 
       - uses: sofa-framework/sofa/.github/actions/git-auth@master
         with:
-          token: ${{ github.token }}
-
-
-      # >>> CI-UPDATE-REF BEGIN
-      - name: Export bot token
-        if: ${{ inputs.ci-update-ref != '' }}
-        shell: bash
-        env:
-          BOT_TOKEN: ${{ secrets.SOFA_BOT_TOKEN }}
-        run: |
-          echo "::add-mask::$BOT_TOKEN"
-          echo "GH_TOKEN=$BOT_TOKEN" >> $GITHUB_ENV
-      # <<< CI-UPDATE-REF END
+          token: ${{ secrets.COMMIT_TOKEN != '' && secrets.COMMIT_TOKEN || github.token }}
 
 
       - name: Clone SOFA, CI and Regression
